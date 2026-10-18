@@ -2,6 +2,10 @@
   "name": "@afshar7/toolkit",
   "version": "1.3.1",
   "description": "Portable development workspace recipes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Afshar07/toolkit.git"
+  },
   "type": "module",
   "bin": {
     "toolkit": "dist/cli.js"
