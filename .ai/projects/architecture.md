@@ -432,6 +432,11 @@ as part of ordinary agent validation.
   minutes for the latest exact-SHA default-branch push Release Verify attempt to succeed
   before creating an annotated tag at that SHA and a generated-notes GitHub
   Release. Failed/cancelled/skipped Release Verify attempts stop with diagnostics.
+  While waiting, print elapsed-time heartbeats every poll (15 seconds by default),
+  the run/attempt link, and matrix job statuses with active steps. Attempt-specific
+  job details are best-effort display only; their failure never replaces or weakens
+  the exact-SHA workflow gate. GitHub release completion is not npm publication
+  confirmation; the final message still directs users to the Publish workflow.
 - `npm run release -- --resume` retries the current version and HEAD without
   another bump. Refuse mismatching tags, changed resume HEAD, and draft releases;
   matching existing tags/releases are accepted. Partial failures retain state

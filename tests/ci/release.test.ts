@@ -48,6 +48,22 @@ describe("release orchestration (injected commands only)", () => {
     expect(f.calls.some((call) => call.startsWith("npm version") || call.startsWith("git commit"))).toBe(false);
     expect(f.calls).toContain(`git tag -a v1.0.6 ${sha} -m Release v1.0.6`);
   });
+  it("reports release phases and forwards its logger to verification polling", async () => {
+    const f = fixture();
+    const messages: string[] = [];
+    const log = (message: string) => { messages.push(message); };
+    await release({ ...f, log, poll: async (options: { log: typeof log }) => {
+      expect(options.log).toBe(log);
+      options.log("verification progress");
+    } });
+    expect(messages).toEqual([
+      "Checking release prerequisites...",
+      `Pushing v1.0.7 (${sha}) to main...`,
+      "verification progress",
+      "Release Verify passed. Finalizing tag and GitHub release v1.0.7...",
+      "Released v1.0.7. GitHub Actions handles npm publication; check the Publish workflow.",
+    ]);
+  });
   it.each([
     ["git --version", fail("git unavailable"), "git unavailable"],
     ["npm --version", fail("npm unavailable"), "npm unavailable"],
@@ -116,8 +132,9 @@ describe("Release Verify polling", () => {
   const entry = (fields = {}) => ({ id: 42, run_attempt: 1, head_sha: sha, head_branch: "main", event: "push", status: "completed", conclusion: "success", html_url: "https://github.com/owner/toolkit/actions/runs/42", ...fields });
   function pollFixture(runs: object[]) {
     const calls: string[][] = [];
+    const messages: string[] = [];
     let clock = 0;
-    return { calls, runner: async (_command: string, args: string[]) => { calls.push(args); return ok(JSON.stringify([{ workflow_runs: runs }])); }, repository: "owner/toolkit", branch: "main", sha, timeoutMs: 30, pollMs: 15, now: () => clock, sleep: async (ms: number) => { clock += ms; } };
+    return { calls, messages, log: (message: string) => { messages.push(message); }, runner: async (_command: string, args: string[]) => { calls.push(args); return ok(JSON.stringify([{ workflow_runs: runs, jobs: [] }])); }, repository: "owner/toolkit", branch: "main", sha, timeoutMs: 30, pollMs: 15, now: () => clock, sleep: async (ms: number) => { clock += ms; } };
   }
   it("queries SHA/branch/event via REST and accepts latest success", async () => {
     const f = pollFixture([entry()]);
@@ -135,7 +152,49 @@ describe("Release Verify polling", () => {
     const runs = args[0] ? args : [];
     const f = pollFixture(runs);
     await expect(pollVerify(f)).rejects.toThrow("Timed out");
-    expect(f.calls).toHaveLength(3);
+    expect(f.calls.filter((args) => args.some((arg) => arg.includes("/workflows/")))).toHaveLength(3);
+  });
+  it("prints elapsed heartbeats, matrix jobs, active steps, and the run link while waiting", async () => {
+    const f = pollFixture([]);
+    const runs = [[], [entry({ status: "queued", conclusion: null })], [entry({ status: "in_progress", conclusion: null })], [entry()]];
+    const jobs = [
+      { name: "verify (ubuntu-latest)", status: "completed", conclusion: "success" },
+      { name: "verify (windows-latest)", status: "in_progress", conclusion: null, steps: [{ name: "Run npm test", status: "in_progress" }] },
+    ];
+    const runner = async (_command: string, args: string[]) => {
+      f.calls.push(args);
+      return ok(JSON.stringify(args.at(-1)?.includes("/jobs?") ? [{ jobs }] : [{ workflow_runs: runs.shift() }]));
+    };
+    await expect(pollVerify({ ...f, runner, pollMs: 15_000, timeoutMs: 60_000 })).resolves.toMatchObject({ id: 42 });
+    expect(f.messages).toContain("[0:00] Release Verify: waiting for GitHub to create the push run.");
+    expect(f.messages).toContain("[0:15] Release Verify: queued.");
+    expect(f.messages).toContain("[0:30] Release Verify: in_progress.");
+    expect(f.messages).toContain("[0:45] Release Verify: completed (success).");
+    expect(f.messages).toContain("  verify (ubuntu-latest): success");
+    expect(f.messages).toContain("  verify (windows-latest): in_progress — Run npm test");
+    expect(f.messages.filter((line) => line.includes("https://github.com/"))).toEqual(["Run 42, attempt 1: https://github.com/owner/toolkit/actions/runs/42"]);
+    expect(f.calls.filter((args) => args.at(-1)?.includes("/attempts/1/jobs?per_page=100"))).toHaveLength(2);
+  });
+  it("tracks a new attempt without using the previous attempt's job details", async () => {
+    const f = pollFixture([]);
+    let attempt = 0;
+    const runner = async (_command: string, args: string[]) => {
+      f.calls.push(args);
+      return ok(JSON.stringify(args.at(-1)?.includes("/jobs?") ? [{ jobs: [] }] : [{ workflow_runs: [entry({ run_attempt: ++attempt, status: "in_progress", conclusion: null })] }]));
+    };
+    await expect(pollVerify({ ...f, runner })).rejects.toThrow("Timed out");
+    expect(f.calls.some((args) => args.at(-1)?.includes("/attempts/1/jobs?"))).toBe(true);
+    expect(f.calls.some((args) => args.at(-1)?.includes("/attempts/2/jobs?"))).toBe(true);
+    expect(f.messages).toContain("Run 42, attempt 2: https://github.com/owner/toolkit/actions/runs/42");
+  });
+  it("keeps the gate authoritative when display-only job requests fail", async () => {
+    const f = pollFixture([]);
+    let polls = 0;
+    const runner = async (_command: string, args: string[]) => args.at(-1)?.includes("/jobs?")
+      ? fail("job details unavailable")
+      : ok(JSON.stringify([{ workflow_runs: [entry(++polls === 1 ? { status: "in_progress", conclusion: null } : {})] }]));
+    await expect(pollVerify({ ...f, runner })).resolves.toMatchObject({ id: 42 });
+    expect(f.messages).toContain("  Job details unavailable; continuing to check the workflow result.");
   });
   it("propagates API network failures rather than treating them as missing runs", async () => {
     const f = pollFixture([]);

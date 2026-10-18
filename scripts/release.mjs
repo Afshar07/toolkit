@@ -41,18 +41,40 @@ function checked(runner) {
 }
 
 /** Wait only for the latest exact-commit default-branch push attempt. */
-export async function pollVerify({ runner, repository, branch, sha, timeoutMs = 15 * 60_000, pollMs = 15_000, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+export async function pollVerify({ runner, repository, branch, sha, timeoutMs = 15 * 60_000, pollMs = 15_000, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), log = console.log }) {
   const run = checked(runner);
-  const deadline = now() + timeoutMs;
+  const started = now();
+  const deadline = started + timeoutMs;
+  let displayedAttempt;
   const query = new URLSearchParams({ head_sha: sha, branch, event: "push", per_page: "100" });
+  log(`Waiting for Release Verify for ${sha} (updates every ${pollMs / 1000}s).`);
   while (true) {
     const pages = JSON.parse(await run("gh", ["api", "--paginate", "--slurp", `repos/${repository}/actions/workflows/release-verify.yml/runs?${query}`]));
     const latest = latestRelevantRun(pages.flatMap((page) => page.workflow_runs ?? []).filter((entry) => entry.head_branch === branch), sha);
     const state = evaluateRun(latest);
+    const elapsed = Math.max(0, Math.floor((now() - started) / 1000));
+    const timestamp = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+    log(`[${timestamp}] Release Verify: ${latest ? `${latest.status}${latest.conclusion ? ` (${latest.conclusion})` : ""}` : "waiting for GitHub to create the push run"}.`);
+    if (latest && displayedAttempt !== `${latest.id}/${latest.run_attempt}`) {
+      displayedAttempt = `${latest.id}/${latest.run_attempt}`;
+      log(`Run ${latest.id}, attempt ${latest.run_attempt}: ${latest.html_url}`);
+    }
     if (state === "success") return latest;
     const diagnostic = latest ? `\n${latest.html_url}\nLogs: gh run view ${latest.id} --attempt ${latest.run_attempt} --log --repo ${repository}` : "";
     if (state === "failed") throw new Error(`Release Verify concluded ${latest.conclusion} for ${sha}.${diagnostic}`);
     if (now() >= deadline) throw new Error(`Timed out waiting for Release Verify for ${sha}.${diagnostic}`);
+    if (latest) {
+      // Job details are display-only; only the exact-SHA workflow result gates release.
+      try {
+        const jobPages = JSON.parse(await run("gh", ["api", "--paginate", "--slurp", `repos/${repository}/actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs?per_page=100`]));
+        for (const job of jobPages.flatMap((page) => page.jobs ?? [])) {
+          const step = job.steps?.find((entry) => entry.status === "in_progress");
+          log(`  ${job.name}: ${job.conclusion ?? job.status}${step ? ` — ${step.name}` : ""}`);
+        }
+      } catch {
+        log("  Job details unavailable; continuing to check the workflow result.");
+      }
+    }
     await sleep(Math.min(pollMs, Math.max(0, deadline - now())));
   }
 }
@@ -64,6 +86,7 @@ export async function release({ runner = createRunner(), readPackage = async () 
   let committed = resume;
   let tag;
   try {
+    log("Checking release prerequisites...");
     for (const command of ["git", "gh", "npm"]) await run(command, ["--version"]);
     if (await run("git", ["status", "--porcelain", "--untracked-files=all"])) throw new Error("Working tree must be clean, including untracked files.");
     await run("gh", ["auth", "status", "--hostname", "github.com"]);
@@ -122,8 +145,10 @@ export async function release({ runner = createRunner(), readPackage = async () 
     }
     sha = await run("git", ["rev-parse", "HEAD"]);
     mutated = true;
+    log(`Pushing ${tag} (${sha}) to ${branch}...`);
     await run("git", ["push", "origin", `HEAD:refs/heads/${branch}`]);
-    await poll({ runner, repository, branch, sha });
+    await poll({ runner, repository, branch, sha, log });
+    log(`Release Verify passed. Finalizing tag and GitHub release ${tag}...`);
     const currentTags = await tags(tag, sha);
     if (!currentTags.local && !currentTags.remote) await run("git", ["tag", "-a", tag, sha, "-m", `Release ${tag}`]);
     if (!currentTags.remote) await run("git", ["push", "origin", `refs/tags/${tag}:refs/tags/${tag}`]);
