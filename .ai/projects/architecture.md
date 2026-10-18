@@ -11,6 +11,7 @@ src/
 ├── scanner/           # Inspects Git workspaces; no CLI dependency
 ├── workspace/         # Manifest schema, validation, and discovery
 ├── setup/             # Safe directory creation and bounded Git cloning
+├── models/            # Model discovery (injectable source) and deterministic resolution; no CLI dependency
 └── doctor/            # Read-only prerequisite checks
 ```
 
@@ -41,6 +42,135 @@ src/
   sibling processes still run: Windows can retain directory locks and fail test
   cleanup with `EBUSY`. `tests/scanner/scan-lifecycle.test.ts` covers both unsafe
   URLs and Git failures while another remote read remains pending.
+
+## Model discovery and resolution
+
+`src/models/` holds no provider-specific IDs. `opencode models` prints one complete
+`provider/model` ID per line (verified on v2.0.25); only the first `/` splits the
+provider, so nested IDs and numeric suffixes stay intact. Discovery reads through an
+injectable `IModelDiscoverySource`; the default runs OpenCode via `execa` without a
+shell, with a timeout and output cap. `resolveModel` order: exact ID, exact normalized
+family within `allowedProviders`, explicit glob patterns. More than one match at a
+stage is `ambiguous`, never silently chosen, and no fuzzy scoring is used. Tests use
+fixtures and a Node-based fake CLI, never the real OpenCode. Discovery does not write
+OpenCode configuration. Phase 4 exposes discovery through `toolkit models list`.
+
+### Model profiles (`src/models/profiles/`)
+
+Phase 2 adds persistent, versioned profiles on top of discovery/resolution. Its core
+APIs have no CLI dependency or OpenCode configuration writes and do not change
+`.toolkit/agents.json` or agent Markdown.
+
+- **Modules:** `schema` (validation), `serialize` (deterministic text), `storage` (safe
+  read/atomic write), `store` (profile CRUD), `state` (local state), `active` (active
+  profile and scope precedence), `resolutions` (saved exact IDs), `resolve-agent` /
+  `resolve-profile` (resolution), `location` (paths). Types are `I`-prefixed in `types.ts`.
+- **Two documents per scope, beside `agents.json`:** `<root>/.toolkit/models/profiles.json`
+  (portable preferences only) and `<root>/.toolkit/models/local.json` (active profile name
+  and exact `provider/model` IDs per profile/agent; machine-specific, keep out of VCS).
+  `<root>` is the project, or the OpenCode config root for global. Locations take the same
+  `AgentTarget` as the agent lifecycle (so `--global` maps directly) and reuse
+  `assertSafeTargetDirectory`; home/env are injectable.
+- **Schema:** `schemaVersion: 1` only; newer versions throw `unsupported-schema` and the
+  file is untouched. Unknown properties are **rejected**, not dropped (a typo must not
+  turn a restriction into none). A preference is `{id?, family?, allowedProviders?,
+  patterns?, fallbacks?: criteria[]}` with at least one of id/family/patterns; `family`
+  requires `allowedProviders` (matches Phase 1, which skips family matching without it);
+  an `id` must not conflict with `allowedProviders`; patterns must contain a literal
+  character. Provider and pattern lists are sets and are sorted on write: order never
+  implies priority. Names are `^[a-z0-9][a-z0-9-]*$` (agent names match the registry's
+  rule, so any current or future canonical agent, e.g. `external-researcher`, works).
+- **Resolution:** delegates to Phase 1 `resolveModel` per criterion; matching is not
+  reimplemented. Criteria are tried in order; `unavailable` moves to the next fallback,
+  but `ambiguous` is returned as-is (no fallback skips an ambiguity). A saved ID is reused
+  only if it is in the inventory and among the deciding criterion's candidates, so
+  changed restrictions invalidate it; otherwise it is reported as `staleSelection`
+  (`missing` | `incompatible`). A saved ID may resolve a genuine ambiguity because it is
+  the user's explicit choice among exactly those candidates. Outcomes
+  (`resolved`/`ambiguous`/`unavailable`/`invalid`) are values; exceptions
+  (`ModelProfileError`) are only for invalid input/config, unsafe paths, filesystem errors.
+  Resolving never writes; saving is explicit (`saveModelResolutions`, which rejects IDs
+  the current preference would not allow).
+- **Absent files are empty state**, not corruption. Malformed/unsafe files throw and are
+  never overwritten. Writes are exclusive-temp + rename, skipped when bytes are identical;
+  no-op edits compare canonical text so hand-formatted files are not reformatted.
+  Read-modify-write is unlocked: concurrent writers may lose an update, never corrupt.
+- **Active profile:** activation records state only (Phase 3 applies it). Removing the
+  active profile requires `replacementProfile` or `deactivate: true`, else `active-profile`
+  is returned and nothing changes. State is updated before the profile document so an
+  interruption never leaves an active-but-undefined profile.
+- **Scope precedence** (`selectEffectiveModelProfile`): the project's active profile wins
+  over the global one; names resolve project first, then global; a same-named project
+  profile fully shadows the global one (never merged); a global selection can only mean a
+  global profile; an undefined name is `profile-missing` with no substitution. Saved
+  resolutions belong to the scope that made them. Single-location APIs accept
+  `inheritFrom` so a project may activate a global-only profile.
+
+### OpenCode application (`src/models/opencode/`)
+
+Phase 3 provides the library adapter. `planModelProfileApplication` resolves a stored or active
+profile using Phase 1 inventory and Phase 2 saved selections. Missing/ambiguous
+models block every write. `applyModelProfilePlan` accepts an unchanged process-local
+plan; dry-run reads/validates without directories, backups, or state writes.
+
+- `jsonc-editor` uses `jsonc-parser` for minimal edits to `agents.<name>.model`.
+  Malformed syntax, duplicate keys, and incompatible containers are rejected.
+  Comments, unknown settings, permissions, and other agent properties are preserved.
+- `config-files` uses the single existing `opencode.json`/`opencode.jsonc` in the
+  selected scope, including project `.opencode/`; multiple candidates are a conflict.
+  With no file, it creates root `opencode.jsonc`. No competing config is created.
+- `.toolkit/models/applied.json` owns independent JSONC assignments by relative
+  config path and last applied model. Agent-file ownership stays in `agents.json`.
+  Edited owned assignments and unowned differing assignments require per-agent
+  consent. Identical unowned values are not adopted merely because they match.
+- Only present, unchanged managed agent Markdown is eligible. Overrides are skipped;
+  local/unmanaged/modified agents are protected. Hardcoded models require staged
+  migration: replacement config first, stripped Markdown and hash reconciliation
+  next, model ownership and local resolutions last. Instructions remain unchanged.
+- Routine `updateAgents` refuses to erase a working Markdown model when switching
+  to model-free canonical content. Publication strips models from registry content,
+  but preserves installed working models until explicit migration.
+- Writes use same-directory exclusive temporary files, backups of replaced files,
+  and exact-byte snapshot checks. Multi-file operations are not transactions;
+  failures return changed paths and recovery backups, not a success result.
+
+OpenCode v2.0.25 isolated probes verified plural `agents`, legacy `agent`, string
+`provider/model[#variant]` and object model syntax. Precedence for an agent model:
+project Markdown > project `.opencode` config > project root config > global
+Markdown > global config. Within a directory `.jsonc` beats `.json`; this adapter
+rejects competing files instead of guessing. `inspectEffectiveOpenCodeModels` is
+static inspection, not runtime validation; environment/remote config and existing
+session model selections aren't evaluated. Session selection behavior is documented,
+not runtime-verified. Global plans report project shadows only for supplied context.
+
+### Model CLI (`src/commands/models.ts`, `src/commands/models/`)
+
+Phase 4 exposes `list`, `profiles`, `configure`, `use`, `set`, and `status` via Citty.
+Phase 5 adds read-only `doctor` discovery diagnostics (nonzero for discovery failure,
+conflicts or required migration/recovery), while `status` remains offline. Discovery
+subprocess stderr is never relayed because it can contain provider credentials.
+Recovery re-planning exceptions retain already-written paths and backup evidence.
+Status reports missing active definitions, stale assignment records and drift between
+saved intent and configured assignments; backup enumeration also validates ancestors.
+Source/compiled subprocess lifecycle tests use a platform-specific fake OpenCode
+executable; injected migration tests cover each staged write, backup creation,
+recovery re-planning and CLI activation failure. The npm tarball includes the model
+integration guide and tests validate root-exported model APIs in a clean consumer.
+Profile file-symlink fixture failures are no longer silently skipped; missing Windows
+symlink permission must remain an explicit unverified/failing safety gate.
+CLI presentation stays outside model core. Clack's installed autocomplete provides
+searchable selection; fuzzy filtering is UI-only, never deterministic resolution.
+Read-only profile/status operations are offline; list and mutating application
+discover through OpenCode. No model command refreshes the agent Git registry.
+
+Application planning accepts validated in-memory `profileDefinition` and exact
+`selections`, with optional `agents` to isolate a single-agent change. It retains
+snapshot and process-local approval guarantees; it never writes portable preferences.
+The CLI can therefore apply a proposed `set` before saving its preference, preserving
+old preferences when application fails. Exact local resolutions remain separate from
+provider-restricted normalized family preferences. Active state changes only after
+successful application. Migration and protected assignment consent use the existing
+Phase 3 boundaries; non-TTY input never implicitly grants protected consent.
 
 ## Toolkit agent distribution
 
