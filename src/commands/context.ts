@@ -11,6 +11,7 @@ import { createAiContextPlan } from "../context/plan.js";
 import { defaultAiContextOptions } from "../context/setup.js";
 import { validateAiContext } from "../context/validate.js";
 import type { AiContextOptions } from "../context/model.js";
+import { offerPluginInstall } from "./plugins.js";
 import { parseContextProject, resolveContextInitValues } from "./values.js";
 
 type ContextOperation = "init" | "sync" | "diff";
@@ -155,6 +156,7 @@ export async function runContextWorkflow(args: ContextCommandArgs, operation: Co
   const result = await applyContextPlan(files, { decisions, backupRoot });
   const summary = `Context complete: ${result.created.length} created, ${result.replaced.length} replaced, ${result.skipped.length} kept.`;
   if (result.skipped.includes("AGENTS.md")) warning(nonInteractive, "AGENTS.md was kept. Confirm that it routes agents to the context files Toolkit created.");
+  if (operation === "init" && !nonInteractive) await offerPluginInstall(values.destination);
   finish(nonInteractive, result.backups.length ? `${summary} Backups: ${backupRoot}` : summary);
 }
 

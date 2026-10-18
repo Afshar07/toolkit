@@ -30,6 +30,11 @@ toolkit agents manage coder --yes
 toolkit registry init
 toolkit registry status
 toolkit registry update
+
+toolkit plugins status
+toolkit plugins install context-inspector
+toolkit plugins install context-inspector --global
+toolkit plugins update
 ```
 
 `scan` is interactive by default. A supplied workspace, name, or output skips that prompt. It records a root Git repository when the workspace itself is a repository, otherwise discovers child Git repositories using relative paths. Every discovered remote is recorded; `origin` is selected for cloning when available, and Toolkit asks you to choose when multiple remotes exist without an `origin`.
@@ -267,6 +272,33 @@ toolkit agents manage coder --yes
 This command intentionally replaces `coder.md` with the canonical definition and
 records its new ownership hash. Without `--yes`, a non-interactive invocation
 refuses to make that destructive ownership change.
+
+## OpenCode plugins
+
+`toolkit plugins` installs OpenCode plugins that Toolkit knows about (currently `context-inspector`, from `Afshar07/oc-context-inspector`). A plugin cannot ship through npm here: OpenCode compiles a plugin's `.tsx` only outside `node_modules`, so it has to sit on disk as source and be listed in `opencode.jsonc`.
+
+```text
+plugin Git repository (sparse checkout)
+              ↓ fast-forward-only refresh
+~/.toolkit/plugins/NAME           one checkout per plugin per machine
+              ↓ copy with ownership hashes
+project/.toolkit/plugins/NAME     or <OpenCode config>/.toolkit/plugins/NAME with --global
+              ↓
+opencode.jsonc  "plugins": [{ "package": "./.toolkit/plugins/NAME" }]
+```
+
+```sh
+toolkit plugins status [NAME] [--global]     # offline; never contacts a remote
+toolkit plugins install NAME [--global]      # fetch, copy, add the config entry
+toolkit plugins update [NAME] [--global]     # refresh installed plugins; config untouched
+```
+
+- **Two scopes.** Project installs live under `.toolkit/plugins/` (Toolkit's own directory, not one OpenCode scans) and are listed with a *relative* path, so `opencode.jsonc` and `.toolkit/` can be committed and work on every machine after `toolkit plugins update`. Global installs go beside the global OpenCode config with an absolute path. Ownership is tracked separately in `.toolkit/plugins.json`, like agents. Commit the project's copy.
+- **The config edit is minimal.** Toolkit appends one entry to `plugins`, keeping comments, formatting and every other entry. An entry you wrote for the same path is left as it is. A config that does not parse is never rewritten. `update` does not touch the config.
+- **Ownership is by content hash.** A file is replaced only when it is absent, already matches, or still matches what Toolkit installed. If any file was edited locally, or files exist that Toolkit never installed, nothing is written and the conflicts are listed. Files an update no longer provides are removed only when unmodified.
+- **Project installs** also append the plugin's runtime data directory (for context-inspector, `.opencode/context-inspector`) to `.gitignore`.
+- **Offline and failure.** A valid local checkout is used with a warning when the remote is unreachable; a dirty or diverged checkout stops the update. There is no bundled fallback, so the first install needs Git access to the plugin repository.
+- `toolkit context init` offers the plugin interactively after creating context (default: not now). A failed install there only warns.
 
 ## Release verification
 

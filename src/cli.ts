@@ -7,6 +7,7 @@ import { scanCommand } from "./commands/scan.js";
 import { setupCommand } from "./commands/setup.js";
 import { agentsCommand } from "./commands/agents.js";
 import { registryCommand } from "./commands/registry.js";
+import { pluginsCommand } from "./commands/plugins.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
@@ -18,6 +19,7 @@ const main = defineCommand({
   },
   subCommands: {
     agents: agentsCommand,
+    plugins: pluginsCommand,
     registry: registryCommand,
     context: contextCommand,
     scan: scanCommand,

@@ -6,6 +6,7 @@ src/
 ├── commands/          # Citty + Clack interactive presentation layer
 ├── agents/            # Canonical reusable agents, ownership metadata, and safe synchronization
 ├── registry/          # Machine-wide sparse Git registry paths, refresh, and canonical source selection
+├── plugins/           # Plugin catalog, per-plugin machine checkout, ownership manifest, OpenCode config edit, safe sync
 ├── context/           # Generates AI context and routing files; no CLI dependency
 ├── scanner/           # Inspects Git workspaces; no CLI dependency
 ├── workspace/         # Manifest schema, validation, and discovery
@@ -160,6 +161,52 @@ behavior. Project-specific files can coexist with managed files under
   remote is unavailable. That is different from ambiguous local modifications.
 - Status paths are offline: they may inspect local files and local Git metadata,
   but must not fetch, pull, clone, or otherwise contact a remote.
+
+## Toolkit plugin distribution
+
+`toolkit plugins` distributes OpenCode plugins; it reuses the registry Git engine
+(`src/registry/git.ts`) and the agent target/safety helpers but is a separate
+lifecycle from agents. Keep these layers distinct:
+
+```text
+plugin Git repo / catalog entry (src/plugins/catalog.ts)
+              ↓ sparse checkout, fast-forward only
+machine checkout / ~/.toolkit/plugins/NAME   (src/plugins/source.ts)
+              ↓ hash-checked copy              (src/plugins/sync.ts)
+target / <root>/.toolkit/plugins/NAME
+ownership / <root>/.toolkit/plugins.json     (src/plugins/manifest.ts)
+config    / <root>/opencode.jsonc "plugins"  (src/plugins/config.ts)
+```
+
+- The target root is the project directory, or the global OpenCode config root
+  with `--global` (same resolver as agents). Project entries are relative
+  (`./.toolkit/plugins/NAME`) so they are portable and committable; global
+  entries are absolute. OpenCode resolves `./`, `../` and absolute specs and does
+  not expand `~`.
+- Install under `.toolkit/plugins`, not `.opencode/plugins`: OpenCode's discovery
+  of that directory is unverified, and an auto-discovered copy plus the config
+  entry could load the plugin twice.
+- The plugin directory contains only the catalog's `include` set. OpenCode
+  provides `@opencode/plugin` and `effect` to plugins, so no dependency install
+  runs. Whether it also provides `solid-js` and `@opentui/solid` to the copied
+  TUI half is not verified; the server half was run against a real OpenCode.
+- Sync is all-or-nothing per plugin: a file is replaced only when absent, equal to
+  the source, or equal to its recorded hash; any other file blocks the whole
+  update with conflicts listed. A file the source dropped is deleted only when it
+  still equals its recorded hash. Never claim files by name alone.
+- `config.ts` uses `jsonc-parser` only to parse and locate the insertion point,
+  then inserts text in the file's own indentation, because its formatter rewrites
+  neighbouring entries. A config that does not parse is never written; an existing
+  entry for the same spec is never altered; `update` never edits the config.
+- `git.ts` sparse entries starting with `/` are literal patterns (root files);
+  bare names still select directories, so agent behavior is unchanged.
+- `offerPluginInstall` in `commands/plugins.ts` is the only `context init`
+  hook: interactive and `init` only, default decline, and failures warn without
+  failing init. It takes injectable definitions, source home and global target
+  so tests never touch the real `~/.toolkit` or GitHub.
+- Tests (`tests/plugins`, `tests/commands/plugins.test.ts`) use real temporary Git
+  remotes with a plugin-shaped fixture (`tests/helpers/plugin-remote.ts`), an
+  injected source home and global root, and a 30-second suite timeout.
 
 ### Authoring and tests
 

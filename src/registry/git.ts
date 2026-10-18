@@ -34,7 +34,7 @@ export async function initializeGitRegistry<Result>(
   try {
     await git(["clone", "--config", "core.autocrlf=false", "--config", "core.eol=lf", "--filter=blob:none", "--no-checkout", "--", options.remote ?? defaultToolkitRegistryRemote, temporary], options.gitEnvironment);
     await git(["-C", temporary, "sparse-checkout", "init", "--no-cone"], options.gitEnvironment);
-    await git(["-C", temporary, "sparse-checkout", "set", ...(options.sparsePaths ?? toolkitSparsePaths).map((entry) => `/${entry}/`)], options.gitEnvironment);
+    await git(["-C", temporary, "sparse-checkout", "set", ...(options.sparsePaths ?? toolkitSparsePaths).map(sparsePattern)], options.gitEnvironment);
     await git(["-C", temporary, "checkout"], options.gitEnvironment);
     const result = await validateCheckout(temporary);
     await assertPromotionTargetIsAbsent(root);
@@ -44,6 +44,11 @@ export async function initializeGitRegistry<Result>(
     await rm(temporary, { recursive: true, force: true });
     throw error;
   }
+}
+
+/** A bare name selects a directory; an entry starting with `/` is already a pattern, so it can select a root file. */
+function sparsePattern(entry: string): string {
+  return entry.startsWith("/") ? entry : `/${entry}/`;
 }
 
 async function assertPromotionTargetIsAbsent(root: string): Promise<void> {
