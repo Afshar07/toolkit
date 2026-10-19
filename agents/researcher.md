@@ -1,7 +1,7 @@
 ---
 description: Searches and traces code cheaply, returning concise evidence with file and line references.
 mode: subagent
-steps: 8
+steps: 20
 permissions:
   - action: read
     resource: "*"
