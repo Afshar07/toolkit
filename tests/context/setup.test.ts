@@ -34,7 +34,7 @@ describe("setupAiContext", () => {
     await expect(readFile(path.join(directory, ".ai", "technical-debt", "README.md"), "utf8")).resolves.toContain(technicalDebtReadmeMarkdown());
     await expect(readFile(path.join(directory, ".ai", "technical-debt", "TEMPLATE.md"), "utf8")).resolves.toContain(technicalDebtTemplateMarkdown());
     await expect(readFile(path.join(directory, "AGENTS.md"), "utf8")).resolves.toMatch(/^<!-- toolkit:sha256=[a-f0-9]{64} -->\n/);
-    await expect(readFile(path.join(directory, "AGENTS.md"), "utf8")).resolves.toContain("Markdown context is authoritative");
+    await expect(readFile(path.join(directory, "AGENTS.md"), "utf8")).resolves.toContain("## Protocol");
   });
 
   it("does not overwrite an existing AI context entry point", async () => {

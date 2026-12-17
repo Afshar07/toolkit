@@ -3,46 +3,39 @@ import { projectLocalIndexPath } from "./path.js";
 
 export function rootAgentsMarkdown(name: string, options: AiContextOptions): string {
   const active = options.projects.filter((project) => project.status !== "held");
+  const held = options.projects.filter((project) => project.status === "held");
   const contextPath = options.contextPath ?? ".ai";
-  const rows = active.map((project) => `| ${project.id} | \`${project.path}\` | \`${projectLocalIndexPath(project, contextPath)}\` | \`${contextPath}/projects/${project.id}.md\` |`).join("\n") || "| None | — | — | — |";
-  return `# ${name} Agent Router
+  const rows = active.map((project) => `| ${project.id} | \`${project.path}\` | \`${projectLocalIndexPath(project, contextPath)}\` | ${project.scope} |`).join("\n") || "| None | — | — | — |";
+  const heldNote = held.length > 0
+    ? `\n\nHeld projects excluded from active context: ${held.map((project) => `\`${project.id}\` (\`${project.path}\`)`).join(", ")}.`
+    : "";
+  return `# ${name} Workspace Router
 
-This file is the stable entry point for AI-assisted work in this workspace. Markdown context is authoritative.
+## Protocol
 
-## First time in this workspace
+1. Match the requested path in the project table below (for a direct session, use the project containing the working directory).
+2. Read the project's **local index** (\`<local-index>\`) and \`${contextPath}/engineering-conventions.md\`, plus only the task-applicable policies it routes.
+3. Read any user-named handoff and only the narrow focused doc(s) selected from the local index.
+4. Inspect the named target source file before broad discovery.
 
-This workspace uses routed Markdown context. Do not read every context file.
+## Project routing
 
-1. Start with this file and follow the ordered protocol below.
-2. Read only the project index, shared guidance, policies, and focused route selected for the task.
-3. Treat routed Markdown as authoritative. Ask when no project matches or when several matches would change the work.
-4. Inspect a user-named source file before broad discovery.
-
-## Project routing table
-
-| Project | Workspace-relative path | Local index | Shared guidance |
+| Project | Path | Local index | Ownership boundary |
 | --- | --- | --- | --- |
 ${rows}
 
-Held projects are intentionally absent from this active routing table; their scope and boundaries remain in shared guidance.
+If no project matches, continue only for workspace-level work. If multiple projects match and the choice changes the work, ask.${heldNote}
 
-## Ordered protocol
+## Shared policy routes
 
-1. Read \`${options.contextPath}/workspace.md\`.
-2. Match the requested path in the project routing table above. For a direct session, use the project containing the working directory.
-3. Read **only** the selected project's local index. Choose a task route there and defer its focused documents until that route applies.
-4. Read the selected project's shared guidance at the path shown above.
-5. For coding, testing, configuration, documentation, or verification tasks, read \`${options.contextPath}/engineering-conventions.md\`.
-6. Read only task-applicable policies.
-7. Execute the selected route in its exact order, including any named domain contract.
-8. Inspect an exact user-named source file before broad discovery.
-
-If no project matches, continue only for workspace-level work; do not guess a project. If multiple projects match and the choice changes the work, ask for clarification. Do not browse all of \`${options.contextPath}\` or all local indexes.
+- \`${contextPath}/policies/delegation.md\` for delegation.
+- \`${contextPath}/technical-debt/README.md\` for unresolved technical debt.
+- \`${contextPath}/policies/context-maintenance.md\` before creating, restructuring, or updating context guidance.
 
 ## Boundaries
 
-- Shared guidance defines cross-project contracts; local indexes define project-specific routes.
-- Held projects are not active routes and must not be selected for ordinary work.
+- Update existing context only when work changes a durable, non-obvious route, ownership boundary, workflow, contract, or invariant (after reading \`${contextPath}/policies/context-maintenance.md\`).
+- Do not load focused documents wholesale or browse all of \`${contextPath}\` or all local indexes.
 - Preserve unrelated changes and keep work within the selected project and requested paths.
 `;
 }
@@ -54,14 +47,13 @@ export function readmeMarkdown(options: AiContextOptions): string {
   const contextPath = options.contextPath ?? ".ai";
   if (rootProject) return `# ${contextPath}/ - Project Context for AI Agents
 
-At workspace-router step 3, select one route below; defer its documents until
-step 7, then follow the route exactly in order.
+Read this index at step 2 of \`AGENTS.md\`, then open only the narrow focused doc(s) matching the task.
 
 ## Files
 
 | File | Read when you're... |
 | --- | --- |
-| \`ongoing/README.md\` | continuing an in-progress task; read only the matching task document |
+| \`ongoing/README.md\` | only when continuing a user-named in-progress task; read only the matching task document |
 | \`technical-debt/README.md\` | locating unresolved technical debt relevant to the current work; read only the matching record |
 | <!-- example.md --> | <!-- working on a focused project concern --> |
 
@@ -77,10 +69,14 @@ step 7, then follow the route exactly in order.
 - Add focused task routes here when a real project boundary appears.
 - Route format: \`local-context.md\` → optional shared/domain context → source.
 - When no route applies, inspect the requested source file directly.
+
+## Verification
+
+- Document this project's package manager and targeted verification commands here.
 `;
   return `# Context routing
 
-Markdown files in this directory are authoritative. Read \`workspace.md\` before routing. Read engineering conventions only when the task makes them applicable.
+Follow \`AGENTS.md\` and read only the files relevant to the task.
 
 ## How this context is organized
 
@@ -90,8 +86,6 @@ Markdown files in this directory are authoritative. Read \`workspace.md\` before
 - \`domains/\`, when present, defines cross-project contracts.
 - \`technical-debt/README.md\` indexes unresolved technical debt; read only records relevant to the current work.
 - Each active project's local index selects focused task guidance.
-
-Do not load every document. Follow \`AGENTS.md\`.
 
 ## Active projects
 
@@ -119,6 +113,7 @@ export function engineeringMarkdown(): string { return `# Engineering Convention
 
 - Preserve public behavior and contracts unless the task explicitly changes them.
 - Prefer the simplest implementation that satisfies the acceptance criteria.
+- Prefer deterministic tooling (linters, typecheckers, tests) over prose rules in context docs.
 - Run targeted checks for the changed boundary and report what was not verified.
 `; }
 
@@ -134,6 +129,7 @@ export function contextMaintenanceMarkdown(): string { return `# Context mainten
 
 - Keep Markdown context discoverable and authoritative.
 - Update routing when project ownership, paths, or workflow boundaries change.
+- Document only durable, non-obvious invariants, contracts, IDs, or traps; do not duplicate rules enforced by linters/typecheckers or source-obvious implementation details.
 - Keep cross-session task state in the selected project's \`ongoing/\` directory and list each active task in its \`README.md\`.
 - Read only the ongoing task matching the current work; do not use a global current-task pointer.
 - Move durable decisions into focused guidance when a task finishes, then remove its ongoing entry and task document.
@@ -225,14 +221,13 @@ ${project.scope}
 
 export function localProjectReadmeMarkdown(project: AiContextProject): string { return `# .ai/ - Project Context for AI Agents
 
-At workspace-router step 3, select one route below; defer its documents until
-step 7, then follow the route exactly in order.
+Read this index at step 2 of \`AGENTS.md\`, then open only the narrow focused doc(s) matching the task.
 
 ## Files
 
 | File | Read when you're... |
 | --- | --- |
-| \`ongoing/README.md\` | continuing an in-progress task; read only the matching task document |
+| \`ongoing/README.md\` | only when continuing a user-named in-progress task; read only the matching task document |
 | <!-- example.md --> | <!-- working on a focused project concern --> |
 
 ## Rules

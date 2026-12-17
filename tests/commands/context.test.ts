@@ -92,6 +92,24 @@ describe("context command workflow", () => {
     await expect(runContextWorkflow({ destination: directory, "non-interactive": true, "dry-run": true }, "sync")).resolves.toBeUndefined();
     expect(consoleLog).toHaveBeenCalledWith("Dry run complete. No files changed.");
   });
+
+  it("infers legacy Agent Router context values for sync and diff workflows", async () => {
+    const directory = await temporaryDirectory();
+    await setupAiContext(directory, contextOptions("Legacy purpose"));
+    await writeFile(path.join(directory, "AGENTS.md"), `# Workspace Agent Router
+
+## Project routing table
+
+| Project | Workspace-relative path | Local index | Shared guidance |
+| --- | --- | --- | --- |
+| root | \`.\` | \`.ai/README.md\` | \`.ai/projects/root.md\` |
+
+- Read \`.ai/workspace.md\`.
+`);
+
+    await expect(runContextWorkflow({ destination: directory, "non-interactive": true, "dry-run": true }, "sync")).resolves.toBeUndefined();
+    expect(consoleLog).toHaveBeenCalledWith("Dry run complete. No files changed.");
+  });
 });
 
 function args(destination: string): ContextCommandArgs {

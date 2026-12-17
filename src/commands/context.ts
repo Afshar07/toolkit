@@ -258,20 +258,38 @@ async function inferContextOptions(destination: string): Promise<AiContextOption
   try {
     const root = path.resolve(destination);
     const agents = await readFile(path.join(root, "AGENTS.md"), "utf8");
-    const workspaceName = agents.match(/^# (.+) Agent Router\s*$/m)?.[1]?.trim();
+    const workspaceName = agents.match(/^# (.+) (?:Workspace|Agent) Router\s*$/m)?.[1]?.trim();
+    const conventionsReference = agents.match(/`([^`]+\/engineering-conventions\.md)`/)?.[1];
     const workspaceReference = agents.match(/`([^`]+\/workspace\.md)`/)?.[1];
-    if (!workspaceName || !workspaceReference) return undefined;
-    const contextPath = path.dirname(workspaceReference);
-    const workspace = await readFile(path.join(root, workspaceReference), "utf8");
-    const workspacePurpose = workspace.match(/## Purpose\s+([\s\S]*?)\s+Shared context belongs/)?.[1]?.trim();
-    if (!workspacePurpose) return undefined;
+    const contextReference = conventionsReference ?? workspaceReference;
+    if (!workspaceName || !contextReference) return undefined;
+    const contextPath = path.dirname(contextReference);
+    let workspacePurpose = "Describe this workspace's purpose.";
+    try {
+      const workspace = await readFile(path.join(root, `${contextPath}/workspace.md`), "utf8");
+      const parsedPurpose = workspace.match(/## Purpose\s+([\s\S]*?)\s+Shared context belongs/)?.[1]?.trim();
+      if (parsedPurpose) workspacePurpose = parsedPurpose;
+    } catch { /* fallback to default purpose when workspace.md is absent */ }
+
+    const headingMatch = agents.match(/^## Project routing(?: table)?\s*$/m);
+    if (!headingMatch || headingMatch.index === undefined) return undefined;
+    const nextSection = agents.indexOf("\n## ", headingMatch.index + 4);
+    const table = agents.slice(headingMatch.index, nextSection < 0 ? undefined : nextSection);
     const projects: AiContextOptions["projects"] = [];
-    const table = agents.slice(agents.indexOf("## Project routing table"));
-    for (const match of table.matchAll(/^\|\s*([^|]+?)\s*\|\s*`([^`]+)`\s*\|\s*`[^`]+`\s*\|\s*`([^`]+)`\s*\|\s*$/gm)) {
+    for (const match of table.matchAll(/^\|\s*([^|]+?)\s*\|\s*`([^`]+)`\s*\|\s*`[^`]+`\s*\|\s*([^|]+?)\s*\|\s*$/gm)) {
       const id = match[1]!.trim();
       if (id === "Project" || id.includes("---")) continue;
-      const guidance = await readFile(path.join(root, match[3]!), "utf8");
-      const scope = guidance.match(/## Scope\s+([\s\S]*?)(?:\s+## |$)/)?.[1]?.trim() ?? "Primary project in this workspace.";
+      const column4 = match[3]!.trim();
+      const guidancePath = column4.match(/^`([^`]+)`$/)?.[1];
+      let scope = column4 || "Primary project in this workspace.";
+      if (guidancePath) {
+        try {
+          const guidance = await readFile(path.join(root, guidancePath), "utf8");
+          scope = guidance.match(/## Scope\s+([\s\S]*?)(?:\s+## |$)/)?.[1]?.trim() ?? "Primary project in this workspace.";
+        } catch {
+          scope = "Primary project in this workspace.";
+        }
+      }
       projects.push({ id, path: match[2]!, scope });
     }
     return projects.length ? { workspaceName, workspacePurpose, contextPath, projects } : undefined;

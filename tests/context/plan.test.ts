@@ -33,17 +33,15 @@ describe("createAiContextPlan", () => {
     expect(paths).not.toContain("apps/legacy/.ai/ongoing/README.md");
 
     const agents = files.find((file) => file.relativePath === "AGENTS.md")?.content ?? "";
-    expect(agents).toContain("| web | `apps/web` | `apps/web/.ai/README.md` | `.ai/projects/web.md` |");
+    expect(agents).toContain("# Workspace Workspace Router");
+    expect(agents).toContain("| web | `apps/web` | `apps/web/.ai/README.md` | Web application |");
     expect(agents).not.toContain("| legacy | `apps/legacy`");
+    expect(agents).toContain("Held projects excluded from active context: `legacy` (`apps/legacy`).");
     const ordered = [
-      "1. Read `.ai/workspace.md`",
-      "2. Match the requested path",
-      "3. Read **only** the selected project's local index",
-      "4. Read the selected project's shared guidance",
-      "5. For coding, testing, configuration, documentation, or verification tasks",
-      "6. Read only task-applicable policies",
-      "7. Execute the selected route in its exact order, including any named domain contract",
-      "8. Inspect an exact user-named source file",
+      "1. Match the requested path in the project table below",
+      "2. Read the project's **local index** (`<local-index>`) and `.ai/engineering-conventions.md`",
+      "3. Read any user-named handoff and only the narrow focused doc(s) selected from the local index.",
+      "4. Inspect the named target source file before broad discovery.",
     ];
     let previous = -1;
     for (const step of ordered) {
@@ -51,12 +49,13 @@ describe("createAiContextPlan", () => {
       expect(index).toBeGreaterThan(previous);
       previous = index;
     }
-    expect(agents).toContain("If no project matches, continue only for workspace-level work");
-    expect(agents).toContain("If multiple projects match and the choice changes the work, ask for clarification");
-    expect(agents).toContain("Do not browse all of `.ai` or all local indexes");
-    expect(agents).toContain("## First time in this workspace");
-    expect(agents).toContain("This workspace uses routed Markdown context");
-    expect(agents).not.toContain("engineering conventions are always");
+    expect(agents).toContain("If no project matches, continue only for workspace-level work.");
+    expect(agents).toContain("If multiple projects match and the choice changes the work, ask.");
+    expect(agents).toContain("Do not load focused documents wholesale or browse all of `.ai` or all local indexes.");
+    expect(agents).toContain("## Protocol");
+    expect(agents).toContain("## Project routing");
+    expect(agents).toContain("## Shared policy routes");
+    expect(agents).toContain("## Boundaries");
     expect(agents.endsWith("\n")).toBe(true);
   });
 
@@ -73,7 +72,7 @@ describe("createAiContextPlan", () => {
     expect(paths).toContain(".ai/technical-debt/TEMPLATE.md");
     const readme = files.find((file) => file.relativePath === ".ai/README.md")?.content ?? "";
     expect(readme).toContain("# .ai/ - Project Context for AI Agents");
-    expect(readme).toContain("At workspace-router step 3");
+    expect(readme).toContain("Read this index at step 2 of `AGENTS.md`");
     expect(readme).toContain("## Files");
     expect(readme).toContain("| File | Read when you're... |");
     expect(readme).toContain("## Rules");
@@ -82,6 +81,7 @@ describe("createAiContextPlan", () => {
     expect(readme).toContain("| `technical-debt/README.md` | locating unresolved technical debt relevant to the current work");
     expect(readme).toContain("Route format:");
     expect(readme).toContain("When no route applies, inspect the requested source file directly.");
+    expect(readme).toContain("## Verification");
   });
 
   it("scaffolds explicit task-routing sections in non-root project indexes", () => {
@@ -111,7 +111,7 @@ describe("createAiContextPlan", () => {
     });
     const agents = files.find((file) => file.relativePath === "AGENTS.md")?.content ?? "";
 
-    expect(agents).toContain("| root | `.` | `shared/context/README.md` | `shared/context/projects/root.md` |");
+    expect(agents).toContain("| root | `.` | `shared/context/README.md` | Root project |");
     expect(files.map((file) => file.relativePath)).toContain("shared/context/ongoing/README.md");
     expect(files.map((file) => file.relativePath)).toContain("shared/context/technical-debt/README.md");
     expect(files.map((file) => file.relativePath)).toContain("shared/context/technical-debt/TEMPLATE.md");

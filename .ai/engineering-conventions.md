@@ -6,6 +6,7 @@ Read when writing or changing code, tests, configuration, documentation, or perf
 
 - Preserve public behavior and contracts unless the task explicitly changes them.
 - Prefer the simplest implementation that satisfies the acceptance criteria.
+- Prefer deterministic tooling (linters, typecheckers, tests) over prose rules in context docs.
 - Do not introduce abstractions or compatibility behavior without evidence.
 
 ## Verification

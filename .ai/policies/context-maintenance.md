@@ -1,6 +1,7 @@
 # Context maintenance
 
 - Keep Markdown context discoverable and authoritative.
+- Document only durable, non-obvious invariants, contracts, IDs, or traps; do not duplicate rules enforced by linters/typecheckers or source-obvious implementation details.
 - Update routing when project ownership, paths, or workflow boundaries change.
 - Keep cross-session task state in the selected project's `ongoing/` directory
   and list each active task in its `README.md`.
